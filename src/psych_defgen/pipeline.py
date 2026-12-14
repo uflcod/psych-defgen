@@ -283,7 +283,7 @@ def run_pipeline(
     generated_definition = None
     synthesis_usage = None
 
-        # Preserve provenance for the selected literature definition.
+    # Preserve provenance for the selected literature definition.
     if definition_source:
         definition_source = definition_source.copy()
 
