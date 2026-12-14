@@ -102,7 +102,7 @@ Beyond PHASES, the software provides a reusable approach to definition retrieval
 
 # Tool Validation
 
-The functionality of `psych-defgen` was assessed using 60 unique psychological constructs, of which 10 were qualitatively evaluated by a subject matter expert in psychology. Literature-based definition outputs were obtained for 41 constructs (68.3%), while AI-synthesized definitions were generated for 48 constructs (80.0%). AI synthesis provided candidate definitions for seven constructs for which no literature-based definition was retrieved. Neither definition was obtained for 12 constructs (20.0%).
+The functionality of `psych-defgen` was assessed across 69 evaluation entries representing 61 psychological constructs, including 58 from the PHASES ontology and 10 qualitatively evaluated by a subject matter expert in psychology. Literature-based definitions were obtained for 41 constructs (67.2%), while AI-synthesized definitions were generated for 48 constructs (78.7%). AI synthesis provided candidate definitions for seven constructs for which no literature-based definition was retrieved. Neither definition was obtained for 13 constructs (21.3%).
 
 The expert identified opportunities to improve definition selection, source attribution, and the conceptual accuracy and conciseness of synthesized definitions. Incorporating citation frequency was also suggested to facilitate the identification of widely cited definitions. These findings inform the continued refinement of `psych-defgen`.
 
