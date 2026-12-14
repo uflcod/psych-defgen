@@ -1,5 +1,6 @@
-from Bio import Entrez
+import re
 
+from Bio import Entrez
 from .entrez_config import configure_entrez
 
 
@@ -28,10 +29,12 @@ def search_pubmed(term, max_results=100, email=None, api_key=None):
 
     return record["IdList"]
 
-def fetch_pubmed_authors(pmids, email=None, api_key=None):
+def fetch_pubmed_metadata(pmids, email=None, api_key=None):
     """
-    Retrieve authors for selected PubMed articles.
-    Returns a dictionary mapping PMID to author names.
+    Retrieve authors, journal names, and publication years
+    for selected PubMed articles.
+
+    Returns a dictionary mapping PMID to article metadata.
     """
     if not pmids:
         return {}
@@ -49,15 +52,16 @@ def fetch_pubmed_authors(pmids, email=None, api_key=None):
     finally:
         handle.close()
 
-    authors_by_pmid = {}
+    metadata_by_pmid = {}
 
     for article in records.get("PubmedArticle", []):
         citation = article["MedlineCitation"]
         pmid = str(citation["PMID"])
+        article_data = citation["Article"]
 
         authors = []
 
-        for author in citation["Article"].get("AuthorList", []):
+        for author in article_data.get("AuthorList", []):
             collective_name = author.get("CollectiveName")
 
             if collective_name:
@@ -72,6 +76,27 @@ def fetch_pubmed_authors(pmids, email=None, api_key=None):
             if full_name:
                 authors.append(full_name)
 
-        authors_by_pmid[pmid] = authors
+        journal_data = article_data.get("Journal", {})
+        journal = journal_data.get("Title")
 
-    return authors_by_pmid
+        pub_date = (
+            journal_data.get("JournalIssue", {})
+            .get("PubDate", {})
+        )
+
+        year = pub_date.get("Year")
+
+        if not year:
+            medline_date = str(pub_date.get("MedlineDate", ""))
+            year_match = re.search(r"\b\d{4}\b", medline_date)
+
+            if year_match:
+                year = year_match.group()
+
+        metadata_by_pmid[pmid] = {
+            "authors": authors,
+            "journal": str(journal) if journal else None,
+            "year": str(year) if year else None,
+        }
+
+    return metadata_by_pmid

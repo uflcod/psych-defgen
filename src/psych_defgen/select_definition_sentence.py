@@ -1,5 +1,6 @@
 from psych_defgen.definition_patterns import (STRONG_DEFINITION_PATTERNS, CONCEPTUAL_DEFINITION_PATTERNS, FALLBACK_DEFINITION_PATTERNS,)
 from psych_defgen.llm_definition_selector import select_definition_with_llm
+from psych_defgen.extract_definition_candidates import split_sentences
 
 import re
 
@@ -21,14 +22,6 @@ BAD_STUDY_PATTERNS = [
     "tested a",
     "tested as",
 ]
-
-
-def split_sentences(text):
-    return re.split(
-        r"(?<=[.!?])\s+",
-        text,
-    )
-
 
 def clean_sentence(sentence):
     sentence = re.sub(

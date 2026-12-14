@@ -1,5 +1,4 @@
-import re
-
+from psych_defgen.extract_definition_candidates import split_sentences
 from psych_defgen.models import TextChunk
 
 
@@ -11,11 +10,7 @@ def chunk_article(article, chunk_size=180, overlap=40):
     if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
         raise ValueError("Require chunk_size > overlap >= 0.")
 
-    sentences = [
-        sentence.strip()
-        for sentence in re.split(r"(?<=[.!?])\s+", article.text.strip())
-        if sentence.strip()
-    ]
+    sentences = split_sentences(article.text)
 
     chunks = []
     start = 0

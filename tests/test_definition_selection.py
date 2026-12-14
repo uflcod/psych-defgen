@@ -1,4 +1,4 @@
-
+from psych_defgen.extract_definition_candidates import split_sentences
 from unittest.mock import patch
 from psych_defgen.select_definition_sentence import (
     select_best_definition_sentence,
@@ -155,3 +155,15 @@ def test_preserves_definition_source():
     assert source == items[0]
     assert source["pmid"] == "12345678"
     assert source["title"] == "Example article"
+
+def test_preserves_author_citation():
+    text = (
+        "Social isolation refers to a lack of social contact "
+        "(Steptoe et al. 2013:5797). "
+        "Loneliness is a distinct construct."
+    )
+
+    sentences = split_sentences(text)
+
+    assert len(sentences) == 2
+    assert sentences[0].endswith("(Steptoe et al. 2013:5797).")
