@@ -1,3 +1,5 @@
+from unittest.mock import MagicMock
+from psych_defgen.pubmed_search import fetch_pubmed_metadata
 from psych_defgen.extract_definition_candidates import split_sentences
 from unittest.mock import patch
 from psych_defgen.select_definition_sentence import (
@@ -167,3 +169,165 @@ def test_preserves_author_citation():
 
     assert len(sentences) == 2
     assert sentences[0].endswith("(Steptoe et al. 2013:5797).")
+
+def test_fetch_pubmed_metadata(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {
+                        "AuthorList": [
+                            {
+                                "ForeName": "Jane",
+                                "LastName": "Smith",
+                            }
+                        ],
+                        "Journal": {
+                            "Title": "Example Journal",
+                            "JournalIssue": {
+                                "PubDate": {"Year": "2025"}
+                            },
+                        },
+                    },
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["authors"] == ["Jane Smith"]
+    assert result["12345678"]["journal"] == "Example Journal"
+    assert result["12345678"]["year"] == "2025"
+
+def test_fetch_pubmed_metadata_missing_fields(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {},
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["authors"] == []
+    assert result["12345678"]["journal"] is None
+    assert result["12345678"]["year"] is None
+
+def test_fetch_pubmed_metadata_medline_date(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {
+                        "Journal": {
+                            "Title": "Example Journal",
+                            "JournalIssue": {
+                                "PubDate": {
+                                    "MedlineDate": "2024 Jan-Feb"
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["year"] == "2024"
+
+def test_fetch_pubmed_metadata_collective_author(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {
+                        "AuthorList": [
+                            {
+                                "CollectiveName": "Example Research Group"
+                            }
+                        ]
+                    },
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["authors"] == [
+        "Example Research Group"
+    ]
+
+def test_fetch_pubmed_metadata_empty_input(monkeypatch):
+    mock_fetch = MagicMock()
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        mock_fetch,
+    )
+
+    assert fetch_pubmed_metadata([]) == {}
+
+    mock_fetch.assert_not_called()
