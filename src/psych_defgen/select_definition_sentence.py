@@ -1,5 +1,6 @@
 from psych_defgen.definition_patterns import (STRONG_DEFINITION_PATTERNS, CONCEPTUAL_DEFINITION_PATTERNS, FALLBACK_DEFINITION_PATTERNS,)
 from psych_defgen.llm_definition_selector import select_definition_with_llm
+from psych_defgen.extract_definition_candidates import split_sentences
 
 import re
 
@@ -21,14 +22,6 @@ BAD_STUDY_PATTERNS = [
     "tested a",
     "tested as",
 ]
-
-
-def split_sentences(text):
-    return re.split(
-        r"(?<=[.!?])\s+",
-        text,
-    )
-
 
 def clean_sentence(sentence):
     sentence = re.sub(
@@ -465,7 +458,7 @@ def select_best_definition_sentence(
 
             if embedded_definition:
                 explicit_candidates.append(
-                    (100, retrieval_score, output_sentence)
+                    (100, retrieval_score, output_sentence, item)
                 )
                 continue
             
@@ -481,6 +474,7 @@ def select_best_definition_sentence(
                 score,
                 retrieval_score,
                 output_sentence,
+                item,
             )
 
             if is_explicit_definition_sentence(
@@ -506,19 +500,26 @@ def select_best_definition_sentence(
         candidates = fallback_candidates
 
     else:
-        llm_definition, selection_usage = select_definition_with_llm(
-            term,
-            retrieved_items,
-            provider=provider,
-            model=model,
-            api_key=api_key,
-            base_url=base_url,
+        llm_definition, definition_source, selection_usage = (
+            select_definition_with_llm(
+                term,
+                retrieved_items,
+                provider=provider,
+                model=model,
+                api_key=api_key,
+                base_url=base_url,
+            )
         )
 
         if llm_definition:
-            return llm_definition, "llm_selection", selection_usage
+            return (
+                llm_definition,
+                "llm_selection",
+                definition_source,
+                selection_usage,
+            )
 
-        return None, None, selection_usage
+        return None, None, None, selection_usage
 
     candidates.sort(
         key=lambda item: (
@@ -528,4 +529,9 @@ def select_best_definition_sentence(
         reverse=True,
     )
 
-    return candidates[0][2], "pattern", None
+    return (
+    candidates[0][2],
+    "pattern",
+    candidates[0][3],
+    None,
+    )

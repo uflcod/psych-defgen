@@ -7,7 +7,7 @@ from psych_defgen.extract_definition_candidates import extract_definition_candid
 from psych_defgen.get_pmc_articles import get_pmc_ids
 from psych_defgen.models import Article
 from psych_defgen.parse_fulltext import get_full_text_from_pmcid
-from psych_defgen.pubmed_search import search_pubmed, fetch_pubmed_authors
+from psych_defgen.pubmed_search import search_pubmed, fetch_pubmed_metadata
 from psych_defgen.rag_retrieval import retrieve_relevant_texts
 from psych_defgen.retrieve_abstracts import fetch_pubmed_abstracts
 from psych_defgen.select_definition_sentence import select_best_definition_sentence
@@ -226,35 +226,52 @@ def run_pipeline(
 
     print(f"Evidence passages retrieved: {len(retrieved)}")
 
-    # Retrieve authors only for the final selected evidence.
+    # Retrieve metadata for the final selected evidence.
     selected_pmids = list({
         str(item["pmid"])
         for item in retrieved
         if item.get("pmid")
     })
 
-    authors_by_pmid = {}
+    metadata_by_pmid = {}
 
     if selected_pmids:
         try:
-            authors_by_pmid = fetch_pubmed_authors(
+            metadata_by_pmid = fetch_pubmed_metadata(
                 selected_pmids,
                 email=email,
                 api_key=api_key,
             )
         except Exception as error:
-            print(f"Could not retrieve article authors: {error}")
+            print(f"Could not retrieve article metadata: {error}")
 
     for item in retrieved:
         pmid = str(item.get("pmid") or "")
+        metadata = metadata_by_pmid.get(pmid, {})
+
         item["authors"] = (
-            authors_by_pmid.get(pmid)
+            metadata.get("authors")
             or item.get("authors")
             or []
         )
 
+        item["journal"] = (
+            metadata.get("journal")
+            or item.get("journal")
+        )
 
-    best_definition_sentence, definition_method, selection_usage = select_best_definition_sentence(
+        item["year"] = (
+            metadata.get("year")
+            or item.get("year")
+        )
+
+
+    (
+        best_definition_sentence,
+        definition_method,
+        definition_source,
+        selection_usage,
+    ) = select_best_definition_sentence(
         term,
         all_definition_candidates + retrieved,
         provider=llm_provider,
@@ -265,6 +282,44 @@ def run_pipeline(
 
     generated_definition = None
     synthesis_usage = None
+
+    # Preserve provenance for the selected literature definition.
+    if definition_source:
+        definition_source = definition_source.copy()
+
+        source_pmid = str(definition_source.get("pmid") or "")
+
+        if source_pmid:
+            try:
+                source_metadata = metadata_by_pmid.get(source_pmid)
+
+                if source_metadata is None:
+                    source_metadata = fetch_pubmed_metadata(
+                        [source_pmid],
+                        email=email,
+                        api_key=api_key,
+                    ).get(source_pmid, {})
+
+                definition_source["authors"] = (
+                    source_metadata.get("authors")
+                    or definition_source.get("authors")
+                    or []
+                )
+
+                definition_source["journal"] = (
+                    source_metadata.get("journal")
+                    or definition_source.get("journal")
+                )
+
+                definition_source["year"] = (
+                    source_metadata.get("year")
+                    or definition_source.get("year")
+                )
+
+            except Exception as error:
+                print(
+                    f"Could not retrieve definition source metadata: {error}"
+                )
 
     if retrieved:
         generation_result = generate_definition_with_llm(
@@ -320,6 +375,7 @@ def run_pipeline(
         "apa_entry": apa_entry,
         "definition": definition_from_literature,
         "definition_method": definition_method,
+        "definition_source": definition_source,
         "generated_definition": generated_definition,
         "llm_usage": llm_usage,
         "evidence": retrieved,

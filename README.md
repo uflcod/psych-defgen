@@ -8,7 +8,7 @@ The package supports literature-based definition extraction, semantic evidence r
 
 `psych-defgen` implements a literature retrieval workflow that searches the biomedical literature for a target psychological construct, retrieves relevant PubMed abstracts and PubMed Central (PMC) full-text articles, identifies candidate definition statements and ranks supporting evidence using semantic similarity.
 
-The package provides two definition outputs:
+The package supports two complementary definition outputs:
 
 1. **Definition from literature**: An existing definition identified from retrieved scientific literature using predefined linguistic patterns. If no explicit definition is identified using these patterns, the system applies fallback pattern matching to identify definition-like sentences, followed by LLM-assisted selection if no suitable sentence is found. The definition is selected from the original literature without AI-generated rewriting or synthesis.
 
@@ -26,25 +26,14 @@ The APA Dictionary of Psychology is used independently to verify whether an exis
 
 ## Features
 
-- Search PubMed for articles related to a psychological construct.
-- Retrieve full-text articles from PubMed Central (PMC), when available.
-- Retrieve PubMed abstracts when full-text articles are unavailable or cannot be processed.
-- Extract candidate definition statements and relevant conceptual passages from scientific literature.
-- Chunk and prepare retrieved articles for semantic retrieval.
-- Perform semantic retrieval using sentence-transformer embeddings.
-- Rank retrieved evidence passages using cosine similarity.
-- Identify explicit definitions through pattern-based extraction.
-- Apply fallback pattern matching and LLM-assisted selection when no explicit definition is identified using predefined patterns.
-- Generate AI-synthesized definitions grounded in retrieved scientific evidence.
-- Support Ollama for local LLM inference.
-- Support OpenRouter and custom OpenAI-compatible APIs for cloud-hosted and independently hosted models.
-- Track and display LLM input, output, and total token usage for definition selection and synthesis.
-- Verify APA Dictionary entries and provide official reference links when available.
-- Retrieve and display article authors, titles, PubMed identifiers, PMC identifiers, and source URLs.
-- Display cosine similarity scores for retrieved evidence passages.
-- Save structured retrieval results, definitions, and supporting evidence as JSON.
-- Provide a command-line interface and a Streamlit-based web interface.
-
+- Retrieve scientific literature from PubMed and PubMed Central (PMC), with abstract retrieval as a fallback.
+- Retrieve and rank relevant evidence passages using sentence-transformer embeddings and cosine similarity.
+- Extract literature-based definitions using linguistic patterns and LLM-assisted selection.
+- Generate AI-synthesized definitions from retrieved scientific evidence.
+- Provide definition-specific provenance, article metadat, and source links.
+- Verify APA Dictionary entries and provide official reference links.
+- Support configurable LLM providers, including Ollama, OpenRouter, and custom OpenAI-compatible APIs, with token usage tracking.
+- Provide a command-line and Streamlit interfaces with structured JSON output.
 
 ---
 
@@ -67,7 +56,7 @@ python -c "import psych_defgen; print('Package installed successfully')"
 
 ## Development Installation
 
-To install development version from GitHub:
+To install the development version from GitHub:
 
 ```bash
 git clone https://github.com/uflcod/psych-defgen.git
@@ -80,6 +69,19 @@ python -m playwright install chromium
 Editable installation allows source code changes without reinstalling the package.
 
 ---
+
+## Running Tests 
+
+The project includes automated tests for literature-based definition selection, including explicit definitional patterns, rejection of non-definitional statements, singular and plural construct matching, and definition source preservation.
+
+Install the development dependencies using uv:
+
+uv sync --locked --dev
+
+Run the automated test suite:
+
+uv run pytest -v
+
 
 ## Configure NCBI Credentials
 
@@ -113,7 +115,7 @@ Do not commit the `.env` file to the repository. Keep the .env file out of versi
 `psych-defgen` supports three LLM provider options:
 
 - Ollama: Run language models locally. API key is not required for the default local setup
-- OpenRouter: Access cloud hosted language models. API key is required.
+- OpenRouter: Access cloud-hosted language models. API key is required.
 - Custom: Connect independently hosted models through OpenAI-compatible APIs. API key is required if the server enforces authentication.
 
 ### Ollama
@@ -238,6 +240,20 @@ outputs/social_isolation.json
 - Access to a supported LLM through Ollama, OpenRouter, or a custom compatible endpoint.
 
 ---
+
+## Contributing
+
+1. Fork and clone the repository.
+2. Create a branch for the changes.
+3. Install the development dependencies using uv sync --locked --dev.
+4. Implement and document the changes.
+5. Run the automated tests using uv run pytest -v.
+6. Submit a pull request describing the changes.
+
+### Reporting Issues and Support
+
+- Bugs, enhancements and assistance with installation, configuration, or software usage can be reported through GitHub Issues.
+- When reporting an issue, include a description of the problem, expected and observed behavior, and relevant error messages. Do not include API keys or other credentials.
 
 ## License
 
