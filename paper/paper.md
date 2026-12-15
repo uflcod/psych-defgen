@@ -32,7 +32,7 @@ affiliations:
     - index: 2
       name: Geriatrics Research, Education, and Clinical Center (GRECC), NF/SG VAHS, Gainesville, FL, USA
     - index: 3
-      name: NaasAI, Inc., DE, USA
+      name: NaasAI, Inc., Austin, TX, USA
     - index: 4
       name: Department of Psychology, University at Buffalo, Buffalo, NY, USA
     - index: 5
