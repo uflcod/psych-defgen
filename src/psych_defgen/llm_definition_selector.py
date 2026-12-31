@@ -16,13 +16,31 @@ def select_definition_with_llm(
 
     passages = []
     passage_sources = []
+    seen = set()
 
-    for item in retrieved_items[:10]:
-        text = item.get("text") or item.get("context_text") or ""
+    for item in retrieved_items:
+        text = (
+            item.get("text")
+            or item.get("context_text")
+            or ""
+        ).strip()
 
-        if text.strip():
-            passages.append(text.strip())
-            passage_sources.append(item)
+        if not text:
+            continue
+
+        evidence_key = (
+            text,
+            item.get("pmid"),
+            item.get("pmcid"),
+            item.get("title"),
+        )
+
+        if evidence_key in seen:
+            continue
+
+        seen.add(evidence_key)
+        passages.append(text)
+        passage_sources.append(item)
 
     if not passages:
         return None, None, None

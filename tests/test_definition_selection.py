@@ -424,3 +424,223 @@ def test_chromium_unrelated_launch_error():
 
     mock_install.assert_not_called()
     assert playwright.chromium.launch.call_count == 1
+
+def test_llm_selection_retains_ranked_evidence():
+    candidates = [
+        {
+            "text": f"Study {i} examined loneliness in older adults.",
+            "pmid": str(i),
+        }
+        for i in range(15)
+    ]
+
+    ranked = [
+        {
+            "text": f"Research {i} discussed experiences of loneliness.",
+            "score": 0.9 - i * 0.01,
+            "pmid": str(100 + i),
+        }
+        for i in range(10)
+    ]
+
+    with patch(
+        "psych_defgen.select_definition_sentence.select_definition_with_llm",
+        return_value=(None, None, None),
+    ) as mock_llm:
+        select_best_definition_sentence(
+            "loneliness",
+            candidates + ranked,
+            ranked_items=ranked,
+        )
+
+    mock_llm.assert_called_once()
+
+    supplied_evidence = mock_llm.call_args.args[1]
+
+    assert supplied_evidence[:10] == ranked
+    assert supplied_evidence[10:] == candidates[:10]
+    assert len(supplied_evidence) == 20
+
+def test_llm_selection_removes_duplicate_evidence():
+    candidate = {
+        "text": "The study examined loneliness in older adults.",
+        "pmid": "100",
+    }
+
+    ranked = [
+        {
+            **candidate,
+            "score": 0.95,
+        }
+    ]
+
+    additional_candidate = {
+        "text": "Researchers investigated experiences of loneliness.",
+        "pmid": "200",
+    }
+
+    candidates = [
+        candidate,
+        additional_candidate,
+        additional_candidate.copy(),
+        {"text": "", "pmid": "300"},
+    ]
+
+    with patch(
+        "psych_defgen.select_definition_sentence.select_definition_with_llm",
+        return_value=(None, None, None),
+    ) as mock_llm:
+        select_best_definition_sentence(
+            "loneliness",
+            candidates + ranked,
+            ranked_items=ranked,
+        )
+
+    mock_llm.assert_called_once()
+
+    supplied_evidence = mock_llm.call_args.args[1]
+
+    assert len(supplied_evidence) == 2
+    assert supplied_evidence[0] == ranked[0]
+    assert supplied_evidence[1] == additional_candidate
+
+def test_llm_selection_without_ranked_evidence():
+    candidates = [
+        {
+            "text": f"Study {i} examined experiences of loneliness.",
+            "pmid": str(i),
+        }
+        for i in range(15)
+    ]
+
+    with patch(
+        "psych_defgen.select_definition_sentence.select_definition_with_llm",
+        return_value=(None, None, None),
+    ) as mock_llm:
+        select_best_definition_sentence(
+            "loneliness",
+            candidates,
+            ranked_items=[],
+        )
+
+    mock_llm.assert_called_once()
+
+    supplied_evidence = mock_llm.call_args.args[1]
+
+    assert len(supplied_evidence) == 10
+    assert supplied_evidence == candidates[:10]
+
+def test_search_pmc_exact_phrase(monkeypatch):
+    from psych_defgen.get_pmc_articles import search_pmc
+
+    mock_handle = MagicMock()
+
+    mock_search = MagicMock(
+        return_value=mock_handle
+    )
+
+    monkeypatch.setattr(
+        "psych_defgen.get_pmc_articles.configure_entrez",
+        MagicMock(),
+    )
+
+    monkeypatch.setattr(
+        "psych_defgen.get_pmc_articles.Entrez.esearch",
+        mock_search,
+    )
+
+    monkeypatch.setattr(
+        "psych_defgen.get_pmc_articles.Entrez.read",
+        MagicMock(
+            return_value={
+                "IdList": ["10033781", "12798192"]
+            }
+        ),
+    )
+
+    result = search_pmc(
+        "imposed solitude",
+        max_results=100,
+    )
+
+    assert result == [
+        "PMC10033781",
+        "PMC12798192",
+    ]
+
+    mock_search.assert_called_once_with(
+        db="pmc",
+        term='"imposed solitude"',
+        retmax=100,
+        sort="relevance",
+    )
+
+    mock_handle.close.assert_called_once()
+
+def test_get_pubmed_ids_with_missing_mapping(monkeypatch):
+    from psych_defgen.get_pmc_articles import get_pubmed_ids
+
+    mock_handle = MagicMock()
+    mock_link = MagicMock(return_value=mock_handle)
+
+    records = [
+        [
+            {
+                "LinkSetDb": [
+                    {
+                        "LinkName": "pmc_pubmed",
+                        "Link": [{"Id": "36968697"}],
+                    }
+                ]
+            }
+        ],
+        [
+            {
+                "LinkSetDb": []
+            }
+        ],
+    ]
+
+    monkeypatch.setattr(
+        "psych_defgen.get_pmc_articles.configure_entrez",
+        MagicMock(),
+    )
+
+    monkeypatch.setattr(
+        "psych_defgen.get_pmc_articles.Entrez.elink",
+        mock_link,
+    )
+
+    monkeypatch.setattr(
+        "psych_defgen.get_pmc_articles.Entrez.read",
+        MagicMock(side_effect=records),
+    )
+
+    result = get_pubmed_ids([
+        "PMC10033781",
+        "PMC9996088",
+    ])
+
+    assert result == {
+        "PMC10033781": "36968697"
+    }
+
+    assert "PMC9996088" not in result
+
+    assert mock_link.call_count == 2
+
+    mock_link.assert_any_call(
+        dbfrom="pmc",
+        db="pubmed",
+        id="10033781",
+        linkname="pmc_pubmed",
+    )
+
+    mock_link.assert_any_call(
+        dbfrom="pmc",
+        db="pubmed",
+        id="9996088",
+        linkname="pmc_pubmed",
+    )
+
+    assert mock_handle.close.call_count == 2

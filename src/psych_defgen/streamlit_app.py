@@ -25,7 +25,7 @@ term = st.text_input(
 with st.expander("Advanced settings"):
 
     max_results = st.number_input(
-        "Maximum PubMed results",
+        "Maximum search results per database (PubMed and PMC)",
         min_value=1,
         max_value=500,
         value=100,

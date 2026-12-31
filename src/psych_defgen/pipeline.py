@@ -4,7 +4,7 @@ from pathlib import Path
 from psych_defgen.apa_dictionary import get_apa_dictionary_entry
 from psych_defgen.chunk_text import chunk_article
 from psych_defgen.extract_definition_candidates import extract_definition_candidates
-from psych_defgen.get_pmc_articles import get_pmc_ids
+from psych_defgen.get_pmc_articles import (get_pmc_ids,search_pmc,get_pubmed_ids,)
 from psych_defgen.models import Article
 from psych_defgen.parse_fulltext import get_full_text_from_pmcid
 from psych_defgen.pubmed_search import search_pubmed, fetch_pubmed_metadata
@@ -83,7 +83,8 @@ def run_pipeline(
     Retrieve evidence-based definitions of psychological
     constructs from PubMed and PMC literature.
 
-    Search PubMed, retrieve available PMC full text,
+    Search PubMed and PMC directly, combine article
+    identifiers, retrieve available PMC full text,
     use PubMed abstracts as fallback, extract definition
     candidates, rank evidence using semantic similarity,
     and select the best available definition sentence.
@@ -113,12 +114,71 @@ def run_pipeline(
 
     print(f"PMC full-text articles found: {len(pmid_to_pmcid)}")
 
+    # Search PMC directly for additional articles.
+    print(f"Searching PMC directly for: {term}")
+
+    direct_pmcids = []
+
+    try:
+        direct_pmcids = search_pmc(
+            term,
+            max_results=max_results,
+            email=email,
+            api_key=api_key,
+        )
+    except Exception as error:
+        print(f"Could not search PMC directly: {error}")
+
+    print(f"Direct PMC search results: {len(direct_pmcids)}")
+
+    # Preserve articles discovered through PubMed.
+    pmcid_to_pmid = {
+        pmcid: str(pmid)
+        for pmid, pmcid in pmid_to_pmcid.items()
+    }
+
+    # Exclude PMC articles already discovered through PubMed.
+    additional_pmcids = [
+        pmcid
+        for pmcid in dict.fromkeys(direct_pmcids)
+        if pmcid not in pmcid_to_pmid
+    ]
+
+    print(f"Additional PMC articles: {len(additional_pmcids)}")
+
+    # Retrieve corresponding PMIDs where available.
+    additional_mapping = get_pubmed_ids(
+        additional_pmcids,
+        email=email,
+        api_key=api_key,
+    ) if additional_pmcids else {}
+
+    known_pmids = set(pmcid_to_pmid.values())
+
+    for pmcid in additional_pmcids:
+        pmid = additional_mapping.get(pmcid)
+
+        if pmid and pmid in known_pmids:
+            continue
+
+        pmcid_to_pmid[pmcid] = pmid
+
+        if pmid:
+            known_pmids.add(pmid)
+            pmid_to_pmcid[pmid] = pmcid
+
+    print(f"Combined PMC articles: {len(pmcid_to_pmid)}")
+
     definition_candidates = []
     full_text_chunks = []
     processed_pmc_pmids = set()
+    processed_pmcids = set()
 
-    for pmid, pmcid in pmid_to_pmcid.items():
-        print(f"Using full text: PMID {pmid}, {pmcid}")
+    for pmcid, pmid in pmcid_to_pmid.items():
+        print(
+            f"Using full text: "
+            f"PMID {pmid or 'Not available'}, {pmcid}"
+        )
 
         try:
             title, text = get_full_text_from_pmcid(
@@ -136,7 +196,10 @@ def run_pipeline(
         if not text or term.lower() not in text.lower():
             continue
 
-        processed_pmc_pmids.add(str(pmid))
+        processed_pmcids.add(pmcid)
+
+        if pmid:
+            processed_pmc_pmids.add(str(pmid))
 
         for candidate in extract_definition_candidates(text, term):
             definition_candidates.append(
@@ -163,15 +226,20 @@ def run_pipeline(
                 )
             )
 
+    all_pmids = list(dict.fromkeys(
+    pmids + list(pmid_to_pmcid.keys())
+    ))
+
     fallback_pmids = [
-        pmid for pmid in pmids
+        pmid for pmid in all_pmids
         if str(pmid) not in processed_pmc_pmids
     ]
 
     print(
         "PMC articles successfully processed: "
-        f"{len(processed_pmc_pmids)}"
+        f"{len(processed_pmcids)}"
     )
+
     print(
         "PubMed abstracts required as fallback: "
         f"{len(fallback_pmids)}"
@@ -265,7 +333,6 @@ def run_pipeline(
             or item.get("year")
         )
 
-
     (
         best_definition_sentence,
         definition_method,
@@ -278,6 +345,7 @@ def run_pipeline(
         model=llm_model,
         api_key=llm_api_key,
         base_url=llm_base_url,
+        ranked_items=retrieved,
     )
 
     generated_definition = None
@@ -379,8 +447,11 @@ def run_pipeline(
         "generated_definition": generated_definition,
         "llm_usage": llm_usage,
         "evidence": retrieved,
-        "pmids": pmids,
+        "pmids": all_pmids,
         "pmid_to_pmcid": pmid_to_pmcid,
+        "pubmed_search_pmids": pmids,
+        "direct_pmc_search_pmcids": direct_pmcids,
+        "pmcid_to_pmid": pmcid_to_pmid,
     }
 
     save_pipeline_result(result)

@@ -182,7 +182,7 @@ def save_output(
 
 
 @click.command()
-@click.option("--max-results", default=100, show_default=True, type=int)
+@click.option("--max-results", default=100, show_default=True, type=int, help="Maximum search results per database (PubMed and PMC).",)
 @click.option("--top-k", default=10, show_default=True, type=int)
 @click.option(
     "--email",

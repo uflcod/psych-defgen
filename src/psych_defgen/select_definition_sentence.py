@@ -401,7 +401,6 @@ def definition_score(sentence, term):
 
     return -1
 
-
 def select_best_definition_sentence(
     term,
     retrieved_items,
@@ -409,6 +408,7 @@ def select_best_definition_sentence(
     model="qwen2.5:7b",
     api_key=None,
     base_url=None,
+    ranked_items=None,
 ):
     """
     Select the strongest definition sentence.
@@ -500,10 +500,58 @@ def select_best_definition_sentence(
         candidates = fallback_candidates
 
     else:
+        # Prioritize semantically ranked evidence.
+        ranked_evidence = (
+            ranked_items
+            if ranked_items is not None
+            else [
+                item for item in retrieved_items
+                if item.get("score") is not None
+            ]
+        )
+
+        llm_evidence = []
+        seen = set()
+
+        # Retain all semantically ranked passages and
+        # up to ten additional extracted candidates.
+        for items, limit in (
+            (ranked_evidence, None),
+            (retrieved_items, 10),
+        ):
+            added = 0
+
+            for item in items:
+                text = (
+                    item.get("text")
+                    or item.get("context_text")
+                    or ""
+                ).strip()
+
+                if not text:
+                    continue
+
+                evidence_key = (
+                    text,
+                    item.get("pmid"),
+                    item.get("pmcid"),
+                    item.get("title"),
+                )
+
+                if evidence_key in seen:
+                    continue
+
+                seen.add(evidence_key)
+                llm_evidence.append(item)
+                added += 1
+
+                if limit is not None and added >= limit:
+                    break
+
         llm_definition, definition_source, selection_usage = (
             select_definition_with_llm(
                 term,
-                retrieved_items,
+                llm_evidence,
                 provider=provider,
                 model=model,
                 api_key=api_key,
