@@ -1489,7 +1489,7 @@ wheels = [
 
 [[package]]
 name = "psych-defgen"
-version = "0.0.1b1"
+version = "0.0.1b2"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },

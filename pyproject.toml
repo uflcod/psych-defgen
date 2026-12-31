@@ -1,6 +1,6 @@
 [project]
 name = "psych-defgen"
-version = "0.0.1b1"
+version = "0.0.1b2"
 description = "A Python package for retrieving and synthesizing evidence-based definitions of psychological constructs from scientific literature using configurable language models."
 readme = "README.md"
 license = "MIT"
@@ -36,6 +36,9 @@ psych-defgen = "psych_defgen.main:main"
 [build-system]
 requires = ["uv_build>=0.11.26,<0.12.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+source-exclude = ["paper/**"]
 
 [dependency-groups]
 dev = [

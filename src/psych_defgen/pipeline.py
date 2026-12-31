@@ -4,10 +4,10 @@ from pathlib import Path
 from psych_defgen.apa_dictionary import get_apa_dictionary_entry
 from psych_defgen.chunk_text import chunk_article
 from psych_defgen.extract_definition_candidates import extract_definition_candidates
-from psych_defgen.get_pmc_articles import get_pmc_ids
+from psych_defgen.get_pmc_articles import (get_pmc_ids,search_pmc,get_pubmed_ids,)
 from psych_defgen.models import Article
 from psych_defgen.parse_fulltext import get_full_text_from_pmcid
-from psych_defgen.pubmed_search import search_pubmed, fetch_pubmed_authors
+from psych_defgen.pubmed_search import search_pubmed, fetch_pubmed_metadata
 from psych_defgen.rag_retrieval import retrieve_relevant_texts
 from psych_defgen.retrieve_abstracts import fetch_pubmed_abstracts
 from psych_defgen.select_definition_sentence import select_best_definition_sentence
@@ -83,7 +83,8 @@ def run_pipeline(
     Retrieve evidence-based definitions of psychological
     constructs from PubMed and PMC literature.
 
-    Search PubMed, retrieve available PMC full text,
+    Search PubMed and PMC directly, combine article
+    identifiers, retrieve available PMC full text,
     use PubMed abstracts as fallback, extract definition
     candidates, rank evidence using semantic similarity,
     and select the best available definition sentence.
@@ -113,12 +114,71 @@ def run_pipeline(
 
     print(f"PMC full-text articles found: {len(pmid_to_pmcid)}")
 
+    # Search PMC directly for additional articles.
+    print(f"Searching PMC directly for: {term}")
+
+    direct_pmcids = []
+
+    try:
+        direct_pmcids = search_pmc(
+            term,
+            max_results=max_results,
+            email=email,
+            api_key=api_key,
+        )
+    except Exception as error:
+        print(f"Could not search PMC directly: {error}")
+
+    print(f"Direct PMC search results: {len(direct_pmcids)}")
+
+    # Preserve articles discovered through PubMed.
+    pmcid_to_pmid = {
+        pmcid: str(pmid)
+        for pmid, pmcid in pmid_to_pmcid.items()
+    }
+
+    # Exclude PMC articles already discovered through PubMed.
+    additional_pmcids = [
+        pmcid
+        for pmcid in dict.fromkeys(direct_pmcids)
+        if pmcid not in pmcid_to_pmid
+    ]
+
+    print(f"Additional PMC articles: {len(additional_pmcids)}")
+
+    # Retrieve corresponding PMIDs where available.
+    additional_mapping = get_pubmed_ids(
+        additional_pmcids,
+        email=email,
+        api_key=api_key,
+    ) if additional_pmcids else {}
+
+    known_pmids = set(pmcid_to_pmid.values())
+
+    for pmcid in additional_pmcids:
+        pmid = additional_mapping.get(pmcid)
+
+        if pmid and pmid in known_pmids:
+            continue
+
+        pmcid_to_pmid[pmcid] = pmid
+
+        if pmid:
+            known_pmids.add(pmid)
+            pmid_to_pmcid[pmid] = pmcid
+
+    print(f"Combined PMC articles: {len(pmcid_to_pmid)}")
+
     definition_candidates = []
     full_text_chunks = []
     processed_pmc_pmids = set()
+    processed_pmcids = set()
 
-    for pmid, pmcid in pmid_to_pmcid.items():
-        print(f"Using full text: PMID {pmid}, {pmcid}")
+    for pmcid, pmid in pmcid_to_pmid.items():
+        print(
+            f"Using full text: "
+            f"PMID {pmid or 'Not available'}, {pmcid}"
+        )
 
         try:
             title, text = get_full_text_from_pmcid(
@@ -136,7 +196,10 @@ def run_pipeline(
         if not text or term.lower() not in text.lower():
             continue
 
-        processed_pmc_pmids.add(str(pmid))
+        processed_pmcids.add(pmcid)
+
+        if pmid:
+            processed_pmc_pmids.add(str(pmid))
 
         for candidate in extract_definition_candidates(text, term):
             definition_candidates.append(
@@ -163,15 +226,20 @@ def run_pipeline(
                 )
             )
 
+    all_pmids = list(dict.fromkeys(
+    pmids + list(pmid_to_pmcid.keys())
+    ))
+
     fallback_pmids = [
-        pmid for pmid in pmids
+        pmid for pmid in all_pmids
         if str(pmid) not in processed_pmc_pmids
     ]
 
     print(
         "PMC articles successfully processed: "
-        f"{len(processed_pmc_pmids)}"
+        f"{len(processed_pmcids)}"
     )
+
     print(
         "PubMed abstracts required as fallback: "
         f"{len(fallback_pmids)}"
@@ -226,45 +294,100 @@ def run_pipeline(
 
     print(f"Evidence passages retrieved: {len(retrieved)}")
 
-    # Retrieve authors only for the final selected evidence.
+    # Retrieve metadata for the final selected evidence.
     selected_pmids = list({
         str(item["pmid"])
         for item in retrieved
         if item.get("pmid")
     })
 
-    authors_by_pmid = {}
+    metadata_by_pmid = {}
 
     if selected_pmids:
         try:
-            authors_by_pmid = fetch_pubmed_authors(
+            metadata_by_pmid = fetch_pubmed_metadata(
                 selected_pmids,
                 email=email,
                 api_key=api_key,
             )
         except Exception as error:
-            print(f"Could not retrieve article authors: {error}")
+            print(f"Could not retrieve article metadata: {error}")
 
     for item in retrieved:
         pmid = str(item.get("pmid") or "")
+        metadata = metadata_by_pmid.get(pmid, {})
+
         item["authors"] = (
-            authors_by_pmid.get(pmid)
+            metadata.get("authors")
             or item.get("authors")
             or []
         )
 
+        item["journal"] = (
+            metadata.get("journal")
+            or item.get("journal")
+        )
 
-    best_definition_sentence, definition_method, selection_usage = select_best_definition_sentence(
+        item["year"] = (
+            metadata.get("year")
+            or item.get("year")
+        )
+
+    (
+        best_definition_sentence,
+        definition_method,
+        definition_source,
+        selection_usage,
+    ) = select_best_definition_sentence(
         term,
         all_definition_candidates + retrieved,
         provider=llm_provider,
         model=llm_model,
         api_key=llm_api_key,
         base_url=llm_base_url,
+        ranked_items=retrieved,
     )
 
     generated_definition = None
     synthesis_usage = None
+
+    # Preserve provenance for the selected literature definition.
+    if definition_source:
+        definition_source = definition_source.copy()
+
+        source_pmid = str(definition_source.get("pmid") or "")
+
+        if source_pmid:
+            try:
+                source_metadata = metadata_by_pmid.get(source_pmid)
+
+                if source_metadata is None:
+                    source_metadata = fetch_pubmed_metadata(
+                        [source_pmid],
+                        email=email,
+                        api_key=api_key,
+                    ).get(source_pmid, {})
+
+                definition_source["authors"] = (
+                    source_metadata.get("authors")
+                    or definition_source.get("authors")
+                    or []
+                )
+
+                definition_source["journal"] = (
+                    source_metadata.get("journal")
+                    or definition_source.get("journal")
+                )
+
+                definition_source["year"] = (
+                    source_metadata.get("year")
+                    or definition_source.get("year")
+                )
+
+            except Exception as error:
+                print(
+                    f"Could not retrieve definition source metadata: {error}"
+                )
 
     if retrieved:
         generation_result = generate_definition_with_llm(
@@ -320,11 +443,15 @@ def run_pipeline(
         "apa_entry": apa_entry,
         "definition": definition_from_literature,
         "definition_method": definition_method,
+        "definition_source": definition_source,
         "generated_definition": generated_definition,
         "llm_usage": llm_usage,
         "evidence": retrieved,
-        "pmids": pmids,
+        "pmids": all_pmids,
         "pmid_to_pmcid": pmid_to_pmcid,
+        "pubmed_search_pmids": pmids,
+        "direct_pmc_search_pmcids": direct_pmcids,
+        "pmcid_to_pmid": pmcid_to_pmid,
     }
 
     save_pipeline_result(result)
