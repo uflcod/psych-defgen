@@ -8,6 +8,8 @@ can be verified.
 """
 
 import re
+import subprocess
+import sys
 from urllib.parse import unquote
 
 from playwright.sync_api import (
@@ -167,6 +169,38 @@ def find_entry_heading(page, term: str) -> str | None:
 
     return None
 
+def launch_chromium(playwright, headless: bool = True):
+    """Launch Chromium, installing it automatically if missing."""
+
+    try:
+        return playwright.chromium.launch(headless=headless)
+
+    except PlaywrightError as error:
+        if "Executable doesn't exist" not in str(error):
+            raise
+
+        print(
+            "Chromium is not installed. "
+            "Installing Chromium for psych-defgen...",
+            file=sys.stderr,
+            flush=True,
+        )
+
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "playwright",
+                 "install", "chromium"],
+                check=True,
+                timeout=600,
+            )
+
+        except (subprocess.SubprocessError, OSError) as error:
+            raise PlaywrightError(
+                f"Automatic Chromium installation failed: {error}"
+            ) from error
+
+        return playwright.chromium.launch(headless=headless)
+
 def get_apa_dictionary_entry(
     term: str,
     *,
@@ -224,7 +258,8 @@ def get_apa_dictionary_entry(
 
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(
+            browser = launch_chromium(
+                playwright,
                 headless=headless,
             )
 

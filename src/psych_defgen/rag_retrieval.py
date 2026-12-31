@@ -1,9 +1,9 @@
 from psych_defgen.definition_patterns import DEFINITION_KEYWORDS
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
+from psych_defgen.extract_definition_candidates import split_sentences
 
 from psych_defgen.select_definition_sentence import (
-    split_sentences,
     clean_sentence,
     is_explicit_definition_sentence,
     is_fallback_definition_sentence,

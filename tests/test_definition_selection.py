@@ -1,4 +1,12 @@
+import subprocess
+import sys
+import pytest
 
+from playwright.sync_api import Error as PlaywrightError
+from psych_defgen.apa_dictionary import launch_chromium
+from unittest.mock import MagicMock
+from psych_defgen.pubmed_search import fetch_pubmed_metadata
+from psych_defgen.extract_definition_candidates import split_sentences
 from unittest.mock import patch
 from psych_defgen.select_definition_sentence import (
     select_best_definition_sentence,
@@ -16,7 +24,7 @@ def test_selects_explicit_definition():
         }
     ]
 
-    definition, _, _ = select_best_definition_sentence(
+    definition, _, _, _ = select_best_definition_sentence(
         "loneliness", items
     )
 
@@ -37,9 +45,9 @@ def test_rejects_non_definition():
 
     with patch(
         "psych_defgen.select_definition_sentence.select_definition_with_llm",
-        return_value=(None, None),
+        return_value=(None, None, None),
     ):
-        definition, _, _ = select_best_definition_sentence(
+        definition, _, _, _ = select_best_definition_sentence(
             "loneliness", items
         )
 
@@ -57,7 +65,7 @@ def test_selects_definition_with_the_prefix():
         }
     ]
 
-    definition, _, _ = select_best_definition_sentence(
+    definition, _, _, _ = select_best_definition_sentence(
         "social environment", items
     )
 
@@ -80,9 +88,9 @@ def test_rejects_noisy_non_definition():
 
     with patch(
         "psych_defgen.select_definition_sentence.select_definition_with_llm",
-        return_value=(None, None),
+        return_value=(None, None, None),
     ):
-        definition, _, _ = select_best_definition_sentence(
+        definition, _, _, _ = select_best_definition_sentence(
             "social environment", items
         )
 
@@ -101,7 +109,7 @@ def test_selects_was_defined_as_definition():
         }
     ]
 
-    definition, _, _ = select_best_definition_sentence(
+    definition, _, _, _ = select_best_definition_sentence(
         "living status", items
     )
 
@@ -123,7 +131,7 @@ def test_selects_plural_definition_for_singular_term():
         }
     ]
 
-    definition, _, _ = select_best_definition_sentence(
+    definition, _, _, _ = select_best_definition_sentence(
         "psychosocial factor", items
     )
 
@@ -131,3 +139,288 @@ def test_selects_plural_definition_for_singular_term():
     assert definition.startswith(
         "Psychosocial factors have been defined as"
     )
+
+def test_preserves_definition_source():
+    items = [
+        {
+            "text": (
+                "Loneliness is defined as a distressing "
+                "feeling resulting from unmet social needs."
+            ),
+            "score": 0.9,
+            "title": "Example article",
+            "pmid": "12345678",
+            "source": "PMC",
+        }
+    ]
+
+    definition, method, source, usage = (
+        select_best_definition_sentence("loneliness", items)
+    )
+
+    assert definition is not None
+    assert method == "pattern"
+    assert source == items[0]
+    assert source["pmid"] == "12345678"
+    assert source["title"] == "Example article"
+
+def test_preserves_author_citation():
+    text = (
+        "Social isolation refers to a lack of social contact "
+        "(Steptoe et al. 2013:5797). "
+        "Loneliness is a distinct construct."
+    )
+
+    sentences = split_sentences(text)
+
+    assert len(sentences) == 2
+    assert sentences[0].endswith("(Steptoe et al. 2013:5797).")
+
+def test_fetch_pubmed_metadata(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {
+                        "AuthorList": [
+                            {
+                                "ForeName": "Jane",
+                                "LastName": "Smith",
+                            }
+                        ],
+                        "Journal": {
+                            "Title": "Example Journal",
+                            "JournalIssue": {
+                                "PubDate": {"Year": "2025"}
+                            },
+                        },
+                    },
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["authors"] == ["Jane Smith"]
+    assert result["12345678"]["journal"] == "Example Journal"
+    assert result["12345678"]["year"] == "2025"
+
+def test_fetch_pubmed_metadata_missing_fields(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {},
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["authors"] == []
+    assert result["12345678"]["journal"] is None
+    assert result["12345678"]["year"] is None
+
+def test_fetch_pubmed_metadata_medline_date(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {
+                        "Journal": {
+                            "Title": "Example Journal",
+                            "JournalIssue": {
+                                "PubDate": {
+                                    "MedlineDate": "2024 Jan-Feb"
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["year"] == "2024"
+
+def test_fetch_pubmed_metadata_collective_author(monkeypatch):
+    records = {
+        "PubmedArticle": [
+            {
+                "MedlineCitation": {
+                    "PMID": "12345678",
+                    "Article": {
+                        "AuthorList": [
+                            {
+                                "CollectiveName": "Example Research Group"
+                            }
+                        ]
+                    },
+                }
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.configure_entrez",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        MagicMock(),
+    )
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.read",
+        MagicMock(return_value=records),
+    )
+
+    result = fetch_pubmed_metadata(["12345678"])
+
+    assert result["12345678"]["authors"] == [
+        "Example Research Group"
+    ]
+
+def test_fetch_pubmed_metadata_empty_input(monkeypatch):
+    mock_fetch = MagicMock()
+
+    monkeypatch.setattr(
+        "psych_defgen.pubmed_search.Entrez.efetch",
+        mock_fetch,
+    )
+
+    assert fetch_pubmed_metadata([]) == {}
+
+    mock_fetch.assert_not_called()
+
+def test_chromium_already_installed():
+    playwright = MagicMock()
+    browser = MagicMock()
+    playwright.chromium.launch.return_value = browser
+
+    with patch(
+        "psych_defgen.apa_dictionary.subprocess.run"
+    ) as mock_install:
+        result = launch_chromium(playwright)
+
+    assert result is browser
+    mock_install.assert_not_called()
+    playwright.chromium.launch.assert_called_once_with(
+        headless=True
+    )
+
+def test_chromium_automatic_installation():
+    playwright = MagicMock()
+    browser = MagicMock()
+
+    playwright.chromium.launch.side_effect = [
+        PlaywrightError("Executable doesn't exist"),
+        browser,
+    ]
+
+    with patch(
+        "psych_defgen.apa_dictionary.subprocess.run"
+    ) as mock_install:
+        result = launch_chromium(playwright)
+
+    assert result is browser
+
+    mock_install.assert_called_once_with(
+        [
+            sys.executable,
+            "-m",
+            "playwright",
+            "install",
+            "chromium",
+        ],
+        check=True,
+        timeout=600,
+    )
+
+    assert playwright.chromium.launch.call_count == 2
+
+def test_chromium_installation_failure():
+    playwright = MagicMock()
+
+    playwright.chromium.launch.side_effect = (
+        PlaywrightError("Executable doesn't exist")
+    )
+
+    with patch(
+        "psych_defgen.apa_dictionary.subprocess.run",
+        side_effect=subprocess.CalledProcessError(
+            1, "playwright install chromium"
+        ),
+    ) as mock_install:
+        with pytest.raises(
+            PlaywrightError,
+            match="Automatic Chromium installation failed",
+        ):
+            launch_chromium(playwright)
+
+    mock_install.assert_called_once()
+    assert playwright.chromium.launch.call_count == 1
+
+def test_chromium_unrelated_launch_error():
+    playwright = MagicMock()
+
+    playwright.chromium.launch.side_effect = (
+        PlaywrightError("Browser launch failed")
+    )
+
+    with patch(
+        "psych_defgen.apa_dictionary.subprocess.run"
+    ) as mock_install:
+        with pytest.raises(
+            PlaywrightError,
+            match="Browser launch failed",
+        ):
+            launch_chromium(playwright)
+
+    mock_install.assert_not_called()
+    assert playwright.chromium.launch.call_count == 1
